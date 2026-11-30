@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -253,8 +254,21 @@ def openalex_abstract(doi: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 def _norm(s: str) -> str:
+    # Strip accents so a BibTeX escape and CrossRef's Unicode compare equal:
+    # "Sch{\"o}lkopf" and "Dvo{\v{r}}{\'a}k" reach here as Sch\"olkopf and
+    # Dvo\vr\'ak (_clean_value drops the braces), so drop the letter-accent
+    # commands, then the punctuation (before NFKD, which would turn a symbol
+    # like "™" into letters), then the combining marks of Unicode accents.
+    s = re.sub(r"\\[bcdHkrtuv](?:\s+|(?=[A-Za-z]))", "", s)
+    s = re.sub(r"[^\w\s]", "", s)
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
     s = re.sub(r"[^\w\s]", "", s.lower())
     return re.sub(r"\s+", " ", s).strip()
+
+
+def _surname(name: str) -> str:
+    tokens = _norm(name).split()
+    return tokens[-1] if tokens else ""
 
 
 def _titles_match(a: str, b: str) -> bool:
@@ -270,8 +284,8 @@ def _authors_match(bib_authors: list[str], cr_authors: list[dict]) -> tuple[Opti
         return None, "no bib authors to compare"
     if not cr_list:
         return False, "crossref returned no authors"
-    bib_first = bib_authors[0].split()[-1].lower()
-    cr_first = cr_list[0].split()[-1].lower() if cr_list else ""
+    bib_first = _surname(bib_authors[0])
+    cr_first = _surname(cr_list[0])
     first_match = bib_first == cr_first
     count_match = abs(len(bib_authors) - len(cr_list)) <= 1
     if first_match and count_match:
